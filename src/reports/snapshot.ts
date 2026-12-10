@@ -2,10 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, open, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fields, parsePolicy, record, type Policy } from "../custody/policy.js";
+import { canonical } from "../custody/canonical.js";
 import { replay, type Replay } from "../custody/replay.js";
 import { checkOriginal, readArchive, type Archive, type Origin } from "../intake/archive.js";
 import { digest, MAX_PAYLOAD } from "../intake/wire.js";
 import { inventory, type Inventory } from "./inventory.js";
+
+export { canonical };
 
 export interface Source {
   input: string;
@@ -19,24 +22,6 @@ export interface Report {
 }
 const FILE_LIMIT = 160;
 const ROW_LIMIT = 200_000;
-
-export function canonical(value: unknown, depth = 0): string {
-  if (depth > 48) {
-    throw new Error("output value exceeds supported depth");
-  }
-  if (Array.isArray(value)) {
-    return "[" + value.map(v => canonical(v, depth + 1)).join(",") + "]";
-  }
-  if (value && typeof value === "object") {
-    const rows = Object.entries(value).sort(([first], [next]) => first < next ? -1 : first > next ? 1 : 0);
-    return "{" + rows.map(([k, v]) => JSON.stringify(k) + ":" + canonical(v, depth + 1)).join(",") + "}";
-  }
-  const scalar = JSON.stringify(value);
-  if (typeof scalar !== "string") {
-    throw new Error("unsupported manifest value");
-  }
-  return scalar;
-}
 
 export function report(raw: unknown, input: Archive[], through?: number): Report {
   const policy = parsePolicy(raw);

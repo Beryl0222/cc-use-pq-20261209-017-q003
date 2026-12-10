@@ -79,11 +79,23 @@ export async function run(args: string[]): Promise<{ data: unknown; code: number
   const flags = new Flags(rest, contract[command as Command]);
   if (command === "encode") {
     const spec = record(await userJson(flags.required("fixture")), "fixture");
-    fields(spec, ["shift", "team", "batch", "rows"], "fixture");
-    if (!Array.isArray(spec.rows)) throw new Error("fixture requires an array of rows");
+    fields(spec, ["shift", "team", "batch", "rows", "groups"], "fixture");
+    const values: unknown[] = [];
+    if (spec.rows !== undefined) {
+      if (!Array.isArray(spec.rows)) throw new Error("fixture requires an array of rows");
+      values.push(...spec.rows);
+    }
+    if (spec.groups !== undefined) {
+      if (!Array.isArray(spec.groups)) throw new Error("fixture groups must be an array of member lists");
+      for (const group of spec.groups) {
+        if (!Array.isArray(group)) throw new Error("each fixture group must be an array of rows");
+        values.push({ kind: "group", members: group });
+      }
+    }
+    if (values.length === 0) throw new Error("fixture requires rows or groups");
     const packed = encodeArchive({
       shift: key(spec.shift, "shift"), team: key(spec.team, "team"), batch: key(spec.batch, "batch"),
-    }, spec.rows);
+    }, values);
     await writeNew(flags.required("out"), packed);
     return result({ bytes: packed.length });
   }
@@ -128,9 +140,23 @@ export async function run(args: string[]): Promise<{ data: unknown; code: number
       if (!events.length) throw new Error("no recorded activity for box");
       const entries = [];
       for (const event of events) {
-        entries.push({ event, raw: (await original(event.evidence, inputs)).toString("hex") });
+        entries.push({
+          role: "adopted", source: event.evidence.input, form: event.form,
+          evidence: event.evidence, event,
+          raw: (await original(event.evidence, inputs)).toString("hex"),
+        });
+        // The same handover may exist in the other terminal representation
+        // (single-action frames versus a member-list group packet).
+        for (const alternative of event.alternatives) {
+          entries.push({
+            role: "alternate", source: alternative.evidence.input, form: alternative.form,
+            evidence: alternative.evidence, event,
+            raw: (await original(alternative.evidence, inputs)).toString("hex"),
+          });
+        }
       }
-      return result({ box, entries });
+      return result({ box, entries,
+        sources: [...new Set(entries.map(entry => entry.source as string))] });
     }
     case "counter":
       return result(counterView(reviewed.policy, reviewed.result, flags.required("wave"), at!));

@@ -1,4 +1,4 @@
-import { ArchiveReader, encodeArchive, type Header, type Move } from "../src/intake/archive.js";
+import { ArchiveReader, encodeArchive, encodeGroupArchive, type Header, type Move } from "../src/intake/archive.js";
 
 const window = (first: number, until: number) => ({ first, until });
 export const policy = {
@@ -30,6 +30,32 @@ export const cancel = (box: string, at: number, origin = "GateOne"): Movement =>
 export function bytes(team: string, moves: Movement[], batch = "BatchOne", shift = "RelayDay"): Buffer {
   const header: Header = { shift, team, batch };
   return encodeArchive(header, moves.map((row, i) => ({ ...row, seq: i + 1 })));
+}
+
+/** New-terminal representation: every move is a member of one group packet
+ * carrying the member list. Sequence numbers stay archive-wide contiguous. */
+export function groupBytes(team: string, moves: Movement[], batch = "BatchOne", shift = "RelayDay"): Buffer {
+  const header: Header = { shift, team, batch };
+  return encodeGroupArchive(header, moves.map((row, i) => ({ ...row, seq: i + 1 })));
+}
+
+/** Name aliases for the same grouped tape builder. */
+export const groupedBytes = groupBytes;
+export const groupTape = groupBytes;
+
+/** The standard three-team shift with the Intake batch additionally supplied
+ * in the new grouped representation under a distinct label. */
+export function twinShift(groupLabel = "GroupGate", widths = [65536]) {
+  const rows = shifts();
+  const intakeMoves = [receive("Blue", 5), receive("Yellow", 6), receive("Quiet", 7, "StubQuiet", true)];
+  const groupTape = groupBytes("Intake", intakeMoves);
+  return {
+    old: parse(rows[0]!.input, rows[0]!.bytes, widths),
+    group: parse(groupLabel, groupTape, widths),
+    lorry: parse(rows[1]!.input, rows[1]!.bytes, widths),
+    desk: parse(rows[2]!.input, rows[2]!.bytes, widths),
+    groupTape,
+  };
 }
 export function parse(label: string, tape: Buffer, widths = [65536]) {
   const reader = new ArchiveReader(label);
